@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Chase Game</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; margin-top: 50px; }
+        #status { margin: 20px; font-size: 1.2em; }
+        button { font-size: 1.2em; padding: 10px 30px; }
+        #gameArea { position: relative; width: 400px; height: 50px; background: #eee; margin: 0 auto; }
+        .player, .bug { position: absolute; top: 0; height: 50px; }
+        .player { background: green; }
+        .bug { background: red; }
+        #stamina {
+            width: 100%;
+            background: #ddd;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        #staminaFill {
+            height: 100%;
+            background: lime;
+            width: 100%;
+            transition: width 0.1s;
+        }
+        #leaderboard { margin: 30px auto; width: 400px; background: #fafafa; border-radius: 10px; padding: 10px; }
+        #leaderboard h2 { margin: 0 0 10px 0; }
+        #leaderboard ol { text-align: left; }
+    </style>
+</head>
+<body>
+    <h1>Run from the Bug!</h1>
+    <div>
+        <input id="username" placeholder="Enter your name" style="font-size:1em;padding:5px 10px;">
+        <button id="loginBtn">Login</button>
+        <span id="currentUser"></span>
+    </div>
+    <div style="width:440px;margin:20px auto 10px auto;display:flex;align-items:center;justify-content:center;">
+        <span style="font-size:2em;margin-right:5px;">🏃‍♂️</span>
+        <div id="gameArea" style="position:relative;width:400px;height:50px;background:#eee;border-radius:25px;">
+            <div class="player" id="human"></div>
+            <div class="bug" id="bug"></div>
+        </div>
+        <span style="font-size:2em;margin-left:5px;">🐞</span>
+    </div>
+    <div id="status"></div>
+    <button id="stepBtn" disabled>Take a Step</button>
+    <div id="stamina">
+        <div id="staminaFill"></div>
+    </div>
+    <div id="staminaText">100%</div>
+    <div id="leaderboard">
+        <h2>Leaderboard</h2>
+        <ol id="lbList"></ol>
+    </div>
+    <script>
+        // --- Account/Login ---
+        let currentUser = null;
+        function setUser(name) {
+            currentUser = name;
+            document.getElementById('currentUser').textContent = "Logged in as: " + name;
+            document.getElementById('stepBtn').disabled = false;
+            document.getElementById('username').style.display = 'none';
+            document.getElementById('loginBtn').style.display = 'none';
+        }
+        document.getElementById('loginBtn').onclick = function() {
+            const name = document.getElementById('username').value.trim();
+            if (name) {
+                setUser(name);
+                loadGame();
+            }
+        };
+        // Auto-login if user exists in localStorage
+        if (localStorage.getItem('currentUser')) {
+            setUser(localStorage.getItem('currentUser'));
+        }
+
+        // --- Game State ---
+        let humanPos = 1;
+        let bugPos = 0;
+        const bugSpeed = 0.03;
+        let lastUpdate = Date.now();
+        let gameOver = false;
+        let stamina = 1;
+        const staminaCost = 0.08;
+        const staminaRegen = 0.03;
+        let startTime = Date.now();
+
+        function saveGame() {
+            if (!currentUser) return;
+            const state = {
+                humanPos, bugPos, stamina, lastUpdate, gameOver, startTime
+            };
+            localStorage.setItem('game_' + currentUser, JSON.stringify(state));
+            localStorage.setItem('currentUser', currentUser);
+        }
+        function loadGame() {
+            if (!currentUser) return;
+            const state = JSON.parse(localStorage.getItem('game_' + currentUser));
+            if (state && !state.gameOver) {
+                humanPos = state.humanPos;
+                bugPos = state.bugPos;
+                stamina = state.stamina;
+                lastUpdate = Date.now();
+                gameOver = false;
+                startTime = state.startTime;
+            } else {
+                humanPos = 1;
+                bugPos = 0;
+                stamina = 1;
+                lastUpdate = Date.now();
+                gameOver = false;
+                startTime = Date.now();
+            }
+            updateStatus();
+            document.getElementById('stepBtn').disabled = false;
+            requestAnimationFrame(gameLoop);
+        }
+
+        function updateStaminaBar() {
+            const percent = Math.max(0, Math.min(1, stamina)) * 100;
+            document.getElementById('staminaFill').style.width = percent + "%";
+            document.getElementById('staminaText').textContent = Math.round(percent) + "%";
+        }
+
+        function updateStatus() {
+            document.getElementById('status').textContent =
+                `You: ${humanPos.toFixed(2)} m | Bug: ${bugPos.toFixed(2)} m`;
+            let secondsBehind = (humanPos - bugPos) / bugSpeed;
+            if (secondsBehind < 0) secondsBehind = 0;
+            document.getElementById('status').textContent +=
+                ` | Bug is ${secondsBehind.toFixed(1)} s behind`;
+            // Bar visualization
+            const barWidth = 400;
+            const maxDist = Math.max(humanPos, bugPos, 10);
+            document.getElementById('human').style.left = Math.min((humanPos / maxDist) * (barWidth - 20), barWidth - 20) + "px";
+            document.getElementById('bug').style.left = Math.min((bugPos / maxDist) * (barWidth - 20), barWidth - 20) + "px";
+            updateStaminaBar();
+        }
+
+        function updateLeaderboard() {
+            let scores = JSON.parse(localStorage.getItem('leaderboard') || "[]");
+            scores.sort((a, b) => b.time - a.time);
+            let html = "";
+            for (let i = 0; i < Math.min(10, scores.length); ++i) {
+                html += `<li>${scores[i].name}: ${scores[i].time.toFixed(1)} s</li>`;
+            }
+            document.getElementById('lbList').innerHTML = html;
+        }
+
+        function gameLoop() {
+            if (gameOver) return;
+            const now = Date.now();
+            const dt = (now - lastUpdate) / 1000;
+            bugPos += bugSpeed * dt;
+            stamina = Math.min(1, stamina + staminaRegen * dt);
+            lastUpdate = now;
+            updateStatus();
+            saveGame();
+            if (bugPos >= humanPos) {
+                document.getElementById('status').textContent = "The bug caught you! Game over.";
+                document.getElementById('stepBtn').disabled = true;
+                gameOver = true;
+                // Save score to leaderboard
+                const surviveTime = (now - startTime) / 1000;
+                let scores = JSON.parse(localStorage.getItem('leaderboard') || "[]");
+                scores.push({ name: currentUser, time: surviveTime });
+                localStorage.setItem('leaderboard', JSON.stringify(scores));
+                updateLeaderboard();
+                // Mark game as over in save
+                saveGame();
+            } else {
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        document.getElementById('stepBtn').onclick = function() {
+            if (gameOver) return;
+            if (stamina < staminaCost) return;
+            humanPos += 0.4;
+            stamina -= staminaCost;
+            updateStatus();
+            saveGame();
+        };
+
+        // On page load, show leaderboard and resume game if logged in
+        updateLeaderboard();
+        if (currentUser) {
+            loadGame();
+        }
+    </script>
+</body>
+</html>
